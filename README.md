@@ -21,9 +21,10 @@ Network-wide ad blocking accessible via Tailscale VPN using Docker Compose.
 
 ## Deployment Options
 
-This guide covers two deployment methods:
+This guide covers three deployment methods:
 1. **[Coolify Deployment](#coolify-deployment)** - Recommended for managed, easy deployments
 2. **[Manual Docker Compose](#manual-deployment)** - Direct Docker Compose deployment
+3. **[Home LAN with Reoclo](#home-lan-deployment-reoclo)** - Pi-hole on a small server (such as a Raspberry Pi) behind a home gateway, without Tailscale
 
 ---
 
@@ -339,6 +340,59 @@ sudo tailscale up --accept-dns=true
 1. Go to https://login.tailscale.com/admin/machines
 2. Find your Pi-hole machine
 3. Click **...** (three dots) -> **Disable key expiry**
+
+## Home LAN Deployment (Reoclo)
+
+`docker-compose.lan.yml` runs Pi-hole on a small server inside a home network, for example a Raspberry Pi behind a TP-Link Omada ER605, with no Tailscale. Devices keep using the gateway for DNS and the gateway forwards to Pi-hole, so gateway features that rely on seeing DNS (such as domain-based policy routing) keep working.
+
+- Pi-hole listens on the server's port 53 (TCP and UDP) and serves the web interface on `WEB_PORT` (default 8080).
+- The gateway is Pi-hole's only client, so per-client rate limiting is off by default (`RATE_LIMIT_COUNT=0`).
+- Pi-hole resolves through Quad9 and Cloudflare with DNSSEC on, and its own lookups skip the gateway to avoid a loop.
+- Settings are listed in `.env.lan.example`.
+
+### Prepare the server
+
+Rootless Docker needs permission to bind port 53. Check `cat /proc/sys/net/ipv4/ip_unprivileged_port_start`; if it is above 53, lower it and keep the setting:
+
+```bash
+echo 'net.ipv4.ip_unprivileged_port_start=53' | sudo tee /etc/sysctl.d/99-blackhole.conf
+sudo sysctl --system
+```
+
+Open DNS and the web interface to the LAN only (replace the subnet with yours):
+
+```bash
+sudo ufw allow from 192.168.50.0/24 to any port 53 proto udp
+sudo ufw allow from 192.168.50.0/24 to any port 53 proto tcp
+sudo ufw allow from 192.168.50.0/24 to any port 8080 proto tcp
+```
+
+### Deploy with Reoclo
+
+Keep the settings in a secret project, then create the app on the server:
+
+```bash
+reoclo secrets projects create blackhole
+openssl rand -base64 32 | reoclo secrets set PIHOLE_PASSWORD --project blackhole
+printf 'Africa/Lagos' | reoclo secrets set TZ --project blackhole
+
+reoclo apps create --name blackhole --server <server> --repo <owner>/blackhole \
+  --build-pack docker_compose --compose-file docker-compose.lan.yml --compose-service pihole \
+  --deploy-branch main --bind blackhole --deploy --wait
+```
+
+Check it from another machine on the LAN:
+
+```bash
+dig @<server-ip> example.com      # resolves
+dig @<server-ip> doubleclick.net  # returns 0.0.0.0
+```
+
+### Point the gateway at Pi-hole
+
+On a TP-Link Omada ER605 (standalone), open **Network > WAN**, and on each WAN tab set **Primary DNS** to the server's address. Leave devices on the gateway for DNS (the default DHCP setting). A public resolver as **Secondary DNS** keeps names working if Pi-hole is down, but the gateway may also use it while Pi-hole is up, which lets some ads through.
+
+Give the server a DHCP reservation on the gateway so its address never changes.
 
 ## Verification
 

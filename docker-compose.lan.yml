@@ -1,0 +1,44 @@
+# Pi-hole for a home LAN behind a gateway (for example a TP-Link Omada ER605),
+# deployed by Reoclo or by hand on a small server such as a Raspberry Pi.
+#
+# Clients keep using the gateway for DNS and the gateway forwards to this
+# Pi-hole. Gateway features that watch DNS (domain-based policy routing) keep
+# working, and Pi-hole sees the gateway as its only client.
+services:
+  pihole:
+    image: pihole/pihole:2026.12.0
+    restart: unless-stopped
+    ports:
+      - "53:53/tcp"
+      - "53:53/udp"
+      - "${WEB_PORT:-8080}:80/tcp"
+    environment:
+      TZ: ${TZ:-UTC}
+      FTLCONF_webserver_api_password: ${PIHOLE_PASSWORD:?set PIHOLE_PASSWORD}
+      FTLCONF_dns_upstreams: ${DNS_UPSTREAMS:-9.9.9.9;149.112.112.112;1.1.1.1;1.0.0.1}
+      # Queries arrive through Docker's port forwarding, not from a local subnet.
+      FTLCONF_dns_listeningMode: all
+      FTLCONF_dns_dnssec: "true"
+      FTLCONF_dns_cache_size: ${CACHE_SIZE:-10000}
+      # The gateway is the only client, so a per-client limit would throttle the whole network.
+      FTLCONF_dns_rateLimit_count: ${RATE_LIMIT_COUNT:-0}
+      FTLCONF_dns_queryLogging: ${QUERY_LOGGING:-true}
+      FTLCONF_database_maxDBdays: ${DB_RETENTION_DAYS:-7}
+      # no-new-privileges blocks the file capabilities the pihole user needs to bind
+      # port 53; under rootless Docker container root is an unprivileged host user.
+      DNSMASQ_USER: root
+    # Resolve for Pi-hole itself (blocklist downloads) without going through the
+    # gateway, which forwards back to this container.
+    dns:
+      - 9.9.9.9
+      - 1.1.1.1
+    volumes:
+      - pihole-data:/etc/pihole
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 200
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  pihole-data:
