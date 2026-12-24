@@ -1,29 +1,30 @@
-# Pi-hole + Tailscale DNS Server
+# Blackhole: Pi-hole DNS Blocking
 
-Network-wide ad blocking accessible via Tailscale VPN using Docker Compose.
+Pi-hole in Docker Compose, in two setups:
+
+- **Tailscale** (`docker-compose.yml`): Pi-hole runs on a server or VPS and answers DNS for every device on your Tailscale network, wherever the devices are.
+- **Home LAN** (`docker-compose.lan.yml`): Pi-hole runs on a small server at home, such as a Raspberry Pi, behind the home gateway, and filters every device on the network, guests and smart TVs included. Deployed with Reoclo.
 
 ## Features
 
-- **Ad Blocking**: Network-wide ad and tracker blocking via Pi-hole
-- **Tailscale Integration**: Secure access from any device on your Tailscale network
-- **Optimized Performance**: 25,000 entry DNS cache with optimistic caching
-- **Privacy Focused**: Quad9 upstream DNS with query logging
-- **Auto-restart**: Containers restart automatically on failure
-- **Health Checks**: Built-in monitoring for both services
+- **Blocking**: Ads, trackers, malware and phishing for every device that uses Pi-hole
+- **Tailscale setup**: Reachable only over your tailnet, 25,000-entry cache with optimistic caching, health checks for both containers
+- **Home LAN setup**: Encrypted upstream DNS through Unbound over DNS-over-TLS with DNSSEC validation; blocklists kept in `blocklists.txt` and added on every deploy (about 1.6 million domains, adult sites included); works behind gateways that redirect all DNS, so devices with a hard-coded resolver are filtered too
+- **Hardened containers**: `no-new-privileges`, memory and process limits, automatic restarts
 
 ## Prerequisites
 
-- Docker and Docker Compose installed (or Coolify for managed deployments)
-- Tailscale account ([sign up free](https://login.tailscale.com/start))
-- Server/VPS with at least 512MB RAM
-- Git (for cloning repository)
+- Docker with Docker Compose (or Coolify or Reoclo for managed deployments)
+- Tailscale setup: a Tailscale account ([sign up free](https://login.tailscale.com/start)) and a server with at least 512 MB of RAM
+- Home LAN setup: an always-on server on the LAN (a Raspberry Pi 4 with 1 GB of RAM is enough) and a gateway that can send DNS to it
+- Git (for cloning the repository)
 - Python 3.8+ (optional, for pre-commit hooks)
 
 ## Deployment Options
 
 This guide covers three deployment methods:
-1. **[Coolify Deployment](#coolify-deployment)** - Recommended for managed, easy deployments
-2. **[Manual Docker Compose](#manual-deployment)** - Direct Docker Compose deployment
+1. **[Coolify Deployment](#coolify-deployment)** - Tailscale setup, managed by Coolify
+2. **[Manual Docker Compose](#manual-deployment)** - Tailscale setup, run by hand
 3. **[Home LAN with Reoclo](#home-lan-deployment-reoclo)** - Pi-hole on a small server (such as a Raspberry Pi) behind a home gateway, without Tailscale
 
 ---
@@ -75,21 +76,22 @@ PIHOLE_PASSWORD=your_strong_password_here
 TZ=America/New_York
 ```
 
-**Optional Variables (use defaults or customize):**
+**Optional Variables (defaults shown):**
 
 ```
-DNS_UPSTREAMS=9.9.9.9;149.112.112.112
 CACHE_SIZE=25000
 MAX_CACHE_TIME=3600
 CACHE_OPTIMISTIC=true
-RATE_LIMIT=1000/60
-MAX_CONCURRENT=150
+RATE_LIMIT=100/60
+MAX_CONCURRENT=50
 QUERY_LOGGING=true
-DB_RETENTION_DAYS=365
+DB_RETENTION_DAYS=7
 DB_INTERVAL=1.0
 ENABLE_IPV6=true
 VIRTUAL_HOST=pihole.local
 ```
+
+Upstream DNS servers are set in the Pi-hole web interface (**Settings** > **DNS**), not through variables.
 
 To add these:
 1. In your Coolify resource, go to **Environment Variables** tab
@@ -363,9 +365,9 @@ sudo sysctl --system
 Open DNS and the web interface to the LAN only (replace the subnet with yours):
 
 ```bash
-sudo ufw allow from 192.168.50.0/24 to any port 53 proto udp
-sudo ufw allow from 192.168.50.0/24 to any port 53 proto tcp
-sudo ufw allow from 192.168.50.0/24 to any port 8080 proto tcp
+sudo ufw allow from 192.168.1.0/24 to any port 53 proto udp
+sudo ufw allow from 192.168.1.0/24 to any port 53 proto tcp
+sudo ufw allow from 192.168.1.0/24 to any port 8080 proto tcp
 ```
 
 ### Deploy with Reoclo
@@ -375,7 +377,7 @@ Keep the settings in a secret project, then create the app on the server:
 ```bash
 reoclo secrets projects create blackhole
 openssl rand -base64 32 | reoclo secrets set PIHOLE_PASSWORD --project blackhole
-printf 'Africa/Lagos' | reoclo secrets set TZ --project blackhole
+printf 'Europe/London' | reoclo secrets set TZ --project blackhole
 
 reoclo apps create --name blackhole --server <server> --repo <owner>/blackhole \
   --build-pack docker_compose --compose-file docker-compose.lan.yml --compose-service pihole \
@@ -393,7 +395,13 @@ dig @<server-ip> doubleclick.net  # returns 0.0.0.0
 
 `blocklists.txt` lists the blocklists Pi-hole uses: Pi-hole's default list, HaGeZi Multi PRO (adblock format, so subdomains are covered), the hosts list behind the [adblock.turtlecute.org](https://adblock.turtlecute.org) test, OISD Big, HaGeZi Threat Intelligence Feeds (malware, phishing and scams) and OISD NSFW (adult sites). Together they block about 1.6 million domains; Pi-hole keeps them on disk (gravity.db is about 110 MB), so a Raspberry Pi 4 with 1 GB of memory handles them. On every deploy the one-shot `blocklists` service starts with Pi-hole (Pi-hole depends on it, so Reoclo deploying the `pihole` service starts it too) and runs `scripts/sync-blocklists.sh`, which waits for Pi-hole's API, adds any missing list through Pi-hole's API and rebuilds gravity when it added one. Lists added by hand in the web interface stay; removing a line from the file does not remove the list from Pi-hole.
 
-With these three lists, all 127 host checks of the Turtlecute test are blocked. If something legitimate breaks, allow its domain under **Domains** in the web interface.
+With these lists, all 127 host checks of the Turtlecute test are blocked.
+
+- **Add a list**: add its URL to `blocklists.txt` and push; the next deploy adds it and rebuilds gravity.
+- **Remove a list**: delete its line, then delete the list under **Lists** in the web interface (the sync never removes lists).
+- **Unblock a site**: allow its domain under **Domains** in the web interface.
+
+Pi-hole refreshes every list by itself once a week. A change to `blocklists.txt` alone does not restart Pi-hole, so DNS keeps answering while the lists load.
 
 ### Point the gateway at Pi-hole
 
@@ -403,7 +411,29 @@ If Pi-hole is down (during a redeploy, for example), names stop resolving on the
 
 Give the server a DHCP reservation on the gateway so its address never changes.
 
-## Verification
+### Check and maintain the LAN setup
+
+- **Test through the gateway**, the path devices use: `dig @<gateway-ip> example.com` resolves and `dig @<gateway-ip> doubleclick.net` returns `0.0.0.0`. Test a name nobody has looked up yet (`dig @<gateway-ip> test$RANDOM.github.com`) so a cached answer cannot hide a broken upstream.
+- **Logs**: `docker ps` on the server shows the container names; `docker logs <pihole-container>` and `docker logs <blocklists-container>` show Pi-hole and the last list sync.
+- **Updates**: change the image tags in `docker-compose.lan.yml` and push; Reoclo redeploys. A redeploy that recreates the Pi-hole container stops DNS for the whole network until it is healthy again, so turn the gateway's DNS Override off first and back on once `dig @<server-ip> example.com` answers.
+- **Per-device statistics**: Pi-hole sees every query as coming from the gateway, so its client list shows one client. That is expected with DNS Override.
+
+### Troubleshooting the LAN setup
+
+- **New names fail (SERVFAIL) while blocked and cached names still answer**: Pi-hole's lookups are being redirected back to itself by the gateway. Check that `FTLCONF_dns_upstreams` points at Unbound (`172.31.53.53#5335`) and that the Unbound container is running.
+- **Signed domains such as cloudflare.com fail**: Pi-hole's own DNSSEC validation is on. Keep `DNSSEC=false`; Unbound validates.
+- **Pi-hole cannot bind port 53**: lower `net.ipv4.ip_unprivileged_port_start` as described in [Prepare the server](#prepare-the-server).
+- **Nothing resolves anywhere on the network**: Pi-hole is down. Turn DNS Override off to restore DNS, then check the containers with `docker ps -a`.
+
+### What DNS blocking cannot do
+
+Pi-hole sees which names a device looks up, not the pages or pictures it loads.
+
+- **Hidden ad boxes and ad scripts served from the site's own domain** need a browser extension such as uBlock Origin or AdGuard. The cosmetic and ad-script checks of the Turtlecute test fail for that reason.
+- **Explicit images on social networks** come from the same servers as every other image (X serves all media from `twimg.com`), so DNS can only block all of them. Use the app's sensitive-content settings, or a browser image filter such as Wingman Jr.
+- **Devices that use their own encrypted DNS or a VPN** skip Pi-hole.
+
+## Verification (Tailscale setup)
 
 ### Test DNS Resolution
 
@@ -441,7 +471,7 @@ docker exec tailscale-pihole tailscale status
 docker exec tailscale-pihole tailscale status --peers
 ```
 
-## Accessing Pi-hole
+## Accessing Pi-hole (Tailscale setup)
 
 ### Web Interface
 
@@ -467,7 +497,7 @@ docker exec pihole pihole restartdns
 docker exec pihole pihole -v
 ```
 
-## Maintenance
+## Maintenance (Tailscale setup)
 
 ### Update Containers
 
@@ -514,7 +544,7 @@ docker-compose logs pihole
 docker-compose logs tailscale
 ```
 
-## Troubleshooting
+## Troubleshooting (Tailscale setup)
 
 ### DNS Queries Not Appearing in Pi-hole
 
@@ -615,6 +645,8 @@ docker-compose restart pihole
 3. Add blocklist URL
 4. Update gravity: `docker exec pihole pihole -g`
 
+For the Home LAN setup, add the URL to `blocklists.txt` instead (see [Blocklists](#blocklists)).
+
 **Recommended blocklists:**
 - StevenBlack's Unified: https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
 - EasyList: https://v.firebog.net/hosts/Easylist.txt
@@ -650,6 +682,10 @@ deploy:
 
 ## Uninstalling
 
+Home LAN setup: turn the gateway's DNS Override off first, then remove the app in Reoclo (or run `docker compose -f docker-compose.lan.yml down -v` by hand).
+
+Tailscale setup:
+
 ```bash
 # Stop and remove containers
 docker-compose down
@@ -667,18 +703,18 @@ This infrastructure implements multiple security layers to protect your DNS and 
 
 ### Security Features
 
-- **Container Hardening**: Minimal capabilities (NET_ADMIN only), no privilege escalation
-- **Resource Limits**: CPU, memory, PID, and swap limits prevent resource exhaustion
-- **Network Isolation**: Access restricted to Tailscale VPN only
-- **Rate Limiting**: DNS queries limited to 100/minute to prevent amplification attacks
-- **DNSSEC Enabled**: Protects against DNS spoofing and cache poisoning
-- **Ephemeral Keys**: Tailscale auth keys automatically expire for better security
-- **Privacy Protection**: Query logs retained for only 7 days (configurable)
+- **Container Hardening**: `no-new-privileges` on every container; only the Tailscale container gets `NET_ADMIN`
+- **Resource Limits**: Memory, swap and process limits on every container. Rootless Docker without cgroup memory accounting does not enforce memory limits; check with `docker stats`
+- **Network Isolation**: The Tailscale setup is reachable only over your tailnet; the Home LAN setup only from the LAN subnet allowed in the firewall
+- **Rate Limiting**: 100 queries per 60 seconds per client in the Tailscale setup; off in the Home LAN setup, where the gateway is the only client
+- **DNSSEC and Encryption**: In the Home LAN setup, Unbound validates DNSSEC and sends every upstream query over DNS-over-TLS
+- **Privacy Protection**: Query logs kept for 7 days by default (`DB_RETENTION_DAYS`)
 
 ### Critical Security Requirements
 
-1. **NEVER expose ports 53 or 80 to the public internet**
-   - Only access via Tailscale VPN
+1. **NEVER expose port 53 or the web interface to the public internet**
+   - Tailscale setup: only access via Tailscale
+   - Home LAN setup: LAN only; never forward these ports on the router
    - Verify firewall rules block public access
 
 2. **Use strong passwords** (minimum 20 characters)
@@ -687,11 +723,11 @@ This infrastructure implements multiple security layers to protect your DNS and 
    openssl rand -base64 32
    ```
 
-3. **Use ephemeral Tailscale keys**
-   - Set "Ephemeral: Yes" when generating auth keys
-   - Automatically handled by docker-compose.yml
+3. **Use a reusable, non-ephemeral Tailscale key** (Tailscale setup)
+   - Reusable and pre-approved, tagged `tag:dns`, as described in `.env.example`
+   - Tailscale removes an ephemeral node once it goes offline, so Pi-hole would lose its address
 
-4. **Disable key expiry after deployment**
+4. **Disable key expiry after deployment** (Tailscale setup)
    - Prevents service interruption
    - Done via Tailscale admin console
 
