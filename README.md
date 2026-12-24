@@ -347,7 +347,7 @@ sudo tailscale up --accept-dns=true
 
 - Pi-hole listens on the server's port 53 (TCP and UDP) and serves the web interface on `WEB_PORT` (default 8080).
 - The gateway is Pi-hole's only client, so per-client rate limiting is off by default (`RATE_LIMIT_COUNT=0`).
-- Pi-hole resolves through Quad9 and Cloudflare with DNSSEC on, and its own lookups skip the gateway to avoid a loop.
+- Pi-hole resolves through Quad9 and Cloudflare, which validate DNSSEC, and its own lookups skip the gateway to avoid a loop. Local DNSSEC validation is off by default (`DNSSEC=false`): under rootless Docker, large DNSSEC replies get lost and every signed domain fails as bogus.
 - Settings are listed in `.env.lan.example`.
 
 ### Prepare the server

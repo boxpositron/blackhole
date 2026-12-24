@@ -18,7 +18,9 @@ services:
       FTLCONF_dns_upstreams: ${DNS_UPSTREAMS:-9.9.9.9;149.112.112.112;1.1.1.1;1.0.0.1}
       # Queries arrive through Docker's port forwarding, not from a local subnet.
       FTLCONF_dns_listeningMode: all
-      FTLCONF_dns_dnssec: "true"
+      # The upstreams validate DNSSEC already. Local validation loses large DNSKEY replies
+      # in rootless Docker's user-space network and fails every signed domain as bogus.
+      FTLCONF_dns_dnssec: ${DNSSEC:-false}
       FTLCONF_dns_cache_size: ${CACHE_SIZE:-10000}
       # The gateway is the only client, so a per-client limit would throttle the whole network.
       FTLCONF_dns_rateLimit_count: ${RATE_LIMIT_COUNT:-0}
