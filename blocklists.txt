@@ -11,3 +11,12 @@ https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt
 
 # Hosts list behind the adblock.turtlecute.org test
 https://adblock.turtlecute.org/d3host.txt
+
+# OISD Big: general list built to avoid blocking legitimate sites
+https://big.oisd.nl
+
+# HaGeZi Threat Intelligence Feeds: malware, phishing, scams and cryptojacking
+https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.txt
+
+# OISD NSFW: adult sites, each rule also covers subdomains
+https://nsfw.oisd.nl
