@@ -389,6 +389,12 @@ dig @<server-ip> example.com      # resolves
 dig @<server-ip> doubleclick.net  # returns 0.0.0.0
 ```
 
+### Blocklists
+
+`blocklists.txt` lists the blocklists Pi-hole uses: Pi-hole's default list, HaGeZi Multi PRO (adblock format, so subdomains are covered) and the hosts list behind the [adblock.turtlecute.org](https://adblock.turtlecute.org) test. On every deploy the one-shot `blocklists` service runs `scripts/sync-blocklists.sh`, which adds any missing list through Pi-hole's API and rebuilds gravity when it added one. Lists added by hand in the web interface stay; removing a line from the file does not remove the list from Pi-hole.
+
+With these three lists, all 127 host checks of the Turtlecute test are blocked. If something legitimate breaks, allow its domain under **Domains** in the web interface.
+
 ### Point the gateway at Pi-hole
 
 On a TP-Link Omada ER605 (standalone), open **Services > DNS Proxy > DNS Override**, enable it, set **DNS Server** to the server's address and select every LAN network under **Apply Network**. Leave devices on the gateway for DNS (the default DHCP setting). DNS Override also catches devices with a hard-coded resolver (smart TVs that use 8.8.8.8) and sends their plain DNS to Pi-hole; that is why Pi-hole's upstream runs over DNS-over-TLS.

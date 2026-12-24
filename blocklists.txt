@@ -1,0 +1,13 @@
+# Blocklists for docker-compose.lan.yml, added to Pi-hole on every deploy by
+# scripts/sync-blocklists.sh. One URL per line. Lists added by hand in the web
+# interface are kept; removing a line here does not remove the list from Pi-hole.
+
+# Pi-hole's default list (ads and malware, hosts format)
+https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
+
+# HaGeZi Multi PRO in adblock format, so each entry also covers its subdomains
+# (analytics, error trackers, social and native OEM trackers)
+https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt
+
+# Hosts list behind the adblock.turtlecute.org test
+https://adblock.turtlecute.org/d3host.txt
