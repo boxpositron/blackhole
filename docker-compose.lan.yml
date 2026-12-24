@@ -11,6 +11,7 @@ services:
     restart: unless-stopped
     depends_on:
       - unbound
+      - blocklists
     ports:
       - "53:53/tcp"
       - "53:53/udp"
@@ -46,9 +47,6 @@ services:
   blocklists:
     image: pihole/pihole:2026.12.0
     restart: "no"
-    depends_on:
-      pihole:
-        condition: service_healthy
     entrypoint: ["sh", "/blackhole/scripts/sync-blocklists.sh"]
     environment:
       PIHOLE_PASSWORD: ${PIHOLE_PASSWORD:?set PIHOLE_PASSWORD}

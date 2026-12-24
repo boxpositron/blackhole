@@ -10,7 +10,7 @@ LISTS="${BLOCKLISTS_FILE:-/blackhole/blocklists.txt}"
 tries=0
 until curl -s -o /dev/null "$API/auth"; do
   tries=$((tries + 1))
-  if [ "$tries" -ge 60 ]; then
+  if [ "$tries" -ge 150 ]; then
     echo "Pi-hole API not reachable at $API" >&2
     exit 1
   fi

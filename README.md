@@ -391,7 +391,7 @@ dig @<server-ip> doubleclick.net  # returns 0.0.0.0
 
 ### Blocklists
 
-`blocklists.txt` lists the blocklists Pi-hole uses: Pi-hole's default list, HaGeZi Multi PRO (adblock format, so subdomains are covered) and the hosts list behind the [adblock.turtlecute.org](https://adblock.turtlecute.org) test. On every deploy the one-shot `blocklists` service runs `scripts/sync-blocklists.sh`, which adds any missing list through Pi-hole's API and rebuilds gravity when it added one. Lists added by hand in the web interface stay; removing a line from the file does not remove the list from Pi-hole.
+`blocklists.txt` lists the blocklists Pi-hole uses: Pi-hole's default list, HaGeZi Multi PRO (adblock format, so subdomains are covered) and the hosts list behind the [adblock.turtlecute.org](https://adblock.turtlecute.org) test. On every deploy the one-shot `blocklists` service starts with Pi-hole (Pi-hole depends on it, so Reoclo deploying the `pihole` service starts it too) and runs `scripts/sync-blocklists.sh`, which waits for Pi-hole's API, adds any missing list through Pi-hole's API and rebuilds gravity when it added one. Lists added by hand in the web interface stay; removing a line from the file does not remove the list from Pi-hole.
 
 With these three lists, all 127 host checks of the Turtlecute test are blocked. If something legitimate breaks, allow its domain under **Domains** in the web interface.
 
