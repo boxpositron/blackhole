@@ -3,11 +3,14 @@
 #
 # Clients keep using the gateway for DNS and the gateway forwards to this
 # Pi-hole. Gateway features that watch DNS (domain-based policy routing) keep
-# working, and Pi-hole sees the gateway as its only client.
+# working, and Pi-hole sees the gateway as its only client. Pi-hole resolves
+# through the Unbound service below, which uses DNS-over-TLS.
 services:
   pihole:
     image: pihole/pihole:2026.12.0
     restart: unless-stopped
+    depends_on:
+      - unbound
     ports:
       - "53:53/tcp"
       - "53:53/udp"
@@ -15,10 +18,10 @@ services:
     environment:
       TZ: ${TZ:-UTC}
       FTLCONF_webserver_api_password: ${PIHOLE_PASSWORD:?set PIHOLE_PASSWORD}
-      FTLCONF_dns_upstreams: ${DNS_UPSTREAMS:-9.9.9.9;149.112.112.112;1.1.1.1;1.0.0.1}
+      FTLCONF_dns_upstreams: 172.31.53.53#5335
       # Queries arrive through Docker's port forwarding, not from a local subnet.
       FTLCONF_dns_listeningMode: all
-      # The upstreams validate DNSSEC already. Local validation loses large DNSKEY replies
+      # Unbound validates DNSSEC. Local validation loses large DNSKEY replies
       # in rootless Docker's user-space network and fails every signed domain as bogus.
       FTLCONF_dns_dnssec: ${DNSSEC:-false}
       FTLCONF_dns_cache_size: ${CACHE_SIZE:-10000}
@@ -29,11 +32,9 @@ services:
       # no-new-privileges blocks the file capabilities the pihole user needs to bind
       # port 53; under rootless Docker container root is an unprivileged host user.
       DNSMASQ_USER: root
-    # Resolve for Pi-hole itself (blocklist downloads) without going through the
-    # gateway, which forwards back to this container.
+    # Pi-hole's own lookups (blocklist downloads) go through itself and Unbound.
     dns:
-      - 9.9.9.9
-      - 1.1.1.1
+      - 127.0.0.1
     volumes:
       - pihole-data:/etc/pihole
     mem_limit: 256m
@@ -42,5 +43,25 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  unbound:
+    image: klutchell/unbound:1.26.3
+    restart: unless-stopped
+    volumes:
+      - ./unbound:/etc/unbound/custom.conf.d:ro
+    networks:
+      default:
+        ipv4_address: 172.31.53.53
+    mem_limit: 96m
+    memswap_limit: 96m
+    pids_limit: 50
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   pihole-data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.53.0/24

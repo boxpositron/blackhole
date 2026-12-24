@@ -347,7 +347,8 @@ sudo tailscale up --accept-dns=true
 
 - Pi-hole listens on the server's port 53 (TCP and UDP) and serves the web interface on `WEB_PORT` (default 8080).
 - The gateway is Pi-hole's only client, so per-client rate limiting is off by default (`RATE_LIMIT_COUNT=0`).
-- Pi-hole resolves through Quad9 and Cloudflare, which validate DNSSEC, and its own lookups skip the gateway to avoid a loop. Local DNSSEC validation is off by default (`DNSSEC=false`): under rootless Docker, large DNSSEC replies get lost and every signed domain fails as bogus.
+- Pi-hole resolves through an Unbound container that forwards to Quad9 and Cloudflare over DNS-over-TLS (`unbound/forward-tls.conf`). Gateways that redirect plain DNS back to Pi-hole (the ER605's DNS Override) leave port 853 alone, so Pi-hole's own lookups never loop, and they are encrypted on the way out.
+- Unbound validates DNSSEC. Pi-hole's own validation is off by default (`DNSSEC=false`): under rootless Docker, large DNSSEC replies get lost and every signed domain fails as bogus.
 - Settings are listed in `.env.lan.example`.
 
 ### Prepare the server
@@ -390,7 +391,9 @@ dig @<server-ip> doubleclick.net  # returns 0.0.0.0
 
 ### Point the gateway at Pi-hole
 
-On a TP-Link Omada ER605 (standalone), open **Network > WAN**, and on each WAN tab set **Primary DNS** to the server's address. Leave devices on the gateway for DNS (the default DHCP setting). A public resolver as **Secondary DNS** keeps names working if Pi-hole is down, but the gateway may also use it while Pi-hole is up, which lets some ads through.
+On a TP-Link Omada ER605 (standalone), open **Services > DNS Proxy > DNS Override**, enable it, set **DNS Server** to the server's address and select every LAN network under **Apply Network**. Leave devices on the gateway for DNS (the default DHCP setting). DNS Override also catches devices with a hard-coded resolver (smart TVs that use 8.8.8.8) and sends their plain DNS to Pi-hole; that is why Pi-hole's upstream runs over DNS-over-TLS.
+
+If Pi-hole is down (during a redeploy, for example), names stop resolving on the LAN until it is back. Turn DNS Override off to fall back to the gateway's own DNS.
 
 Give the server a DHCP reservation on the gateway so its address never changes.
 
